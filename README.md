@@ -13,7 +13,7 @@ node serve.ts
 # buka http://localhost:8080
 ```
 
-No build step and no network: `game/index.html` plus the modules in `game/src/` are the whole game (procedural canvas art and WebAudio sound). Screenshot staging lives at `?shot=vale`, `?shot=drive`, `?shot=map` and `?shot=title`.
+No build step and no network: `game/index.html` plus the modules in `game/src/` are the whole game (procedural canvas art and WebAudio sound). Screenshot staging lives at `?shot=vale`, `?shot=drive`, `?shot=map` and `?shot=boat`.
 
 ---
 

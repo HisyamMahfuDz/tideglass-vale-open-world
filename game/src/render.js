@@ -4,8 +4,8 @@
 // depth so trees and roofs overlap walkers naturally.
 
 import {
-  WORLD_W, WORLD_H, LANDMARKS, NODES, ROADS, RIVER, LAKE, HOUSES, STALLS,
-  FIELDS, FORESTS, LAMPS, CRATES, BRIDGE_RECT, dist, clamp, routeAlongRoads,
+  WORLD_W, WORLD_H, LANDMARKS, NODES, ROADS, RIVER, STREAM, LAKE, HOUSES, STALLS,
+  FIELDS, FORESTS, LAMPS, CRATES, BRIDGE_RECT, DOCK_RECT, dist, clamp, routeAlongRoads,
 } from './world.js';
 import { QUEST_NPCS, currentObjective } from './quests.js';
 
@@ -82,7 +82,12 @@ function drawGround(ctx, state, view) {
     ctx.globalAlpha = 1;
     ctx.strokeStyle = '#8c5a2b'; ctx.lineWidth = 4;
     ctx.beginPath(); ctx.roundRect(f.x, f.y, f.w, f.h, 18); ctx.stroke();
-    pill(ctx, f.x + 64, f.y + 24, f.label, { size: 14, bg: 'rgba(90,58,28,0.85)' });
+    // Field name plates only when Wren is near enough to read the sign.
+    const focus = state.vehicleId
+      ? state.vehicles.find((v) => v.id === state.vehicleId) : state.player;
+    if (dist(focus.x, focus.y, f.x + 64, f.y + 24) < 460) {
+      pill(ctx, f.x + 64, f.y + 24, f.label, { size: 14, bg: 'rgba(90,58,28,0.85)' });
+    }
   }
   // Market plaza cobbles.
   ctx.save();
@@ -156,12 +161,22 @@ function drawRoadsAndWater(ctx, state) {
     const x = LAKE.x - 210 + i * 68, y = LAKE.y - 130 + ((i * 53) % 240);
     ctx.beginPath(); ctx.arc(x, y, 24 + (i % 3) * 9, 0.25, 2.2); ctx.stroke();
   }
-  // Roads: dark edge, warm dirt, pale centre dashes, wheel ruts.
-  for (const [a, b] of ROADS) {
-    const seg = [NODES[a], NODES[b]];
-    strokePath(ctx, seg, 70, '#9a7448');
-    strokePath(ctx, seg, 58, '#d9b77c');
-    strokePath(ctx, seg, 44, '#e2c48d');
+  // Stream from the lake's west shore to the Glasswater: sand banks, then
+  // water. Roads are stroked over it afterwards, so every crossing reads
+  // as a low causeway instead of a break in either.
+  strokePath(ctx, STREAM, 66, '#e6cf96');
+  strokePath(ctx, STREAM, 48, '#3d9dbd');
+  strokePath(ctx, STREAM, 30, '#5db9d2');
+  ctx.save();
+  ctx.globalAlpha = 0.55;
+  ctx.lineDashOffset = -state.time * 30;
+  strokePath(ctx, STREAM.map(([x, y]) => [x, y - 8]), 5, '#e8f8fb', [34, 64]);
+  ctx.restore();
+  // Roads in strict layers — every dark border first, then every dirt
+  // fill, then every pale crown — so junctions never show one segment's
+  // outline looped across its neighbour's fill.
+  for (const [width, color] of [[70, '#9a7448'], [58, '#d9b77c'], [44, '#e2c48d']]) {
+    for (const [a, b] of ROADS) strokePath(ctx, [NODES[a], NODES[b]], width, color);
   }
   for (const [a, b] of ROADS) {
     const [ax, ay] = NODES[a], [bx, by] = NODES[b];
@@ -189,13 +204,22 @@ function drawRoadsAndWater(ctx, state) {
     ctx.beginPath(); ctx.roundRect(x, br.y - 22, 16, 22, 4); ctx.fill();
     ctx.beginPath(); ctx.roundRect(x, br.y + br.h, 16, 22, 4); ctx.fill();
   }
-  // Lake dock.
+  // Lake dock: the same rectangle the collision treats as dry planks.
+  const dk = DOCK_RECT;
+  shadow(ctx, dk.x + dk.w / 2, dk.y + dk.h + 12, dk.w / 2, 13);
   ctx.fillStyle = '#8c5a2b';
-  ctx.fillRect(2866, 1052, 190, 44);
+  ctx.beginPath(); ctx.roundRect(dk.x, dk.y, dk.w, dk.h, 7); ctx.fill();
   ctx.strokeStyle = '#6e4520'; ctx.lineWidth = 3;
-  for (let x = 2880; x < 3050; x += 26) { ctx.beginPath(); ctx.moveTo(x, 1052); ctx.lineTo(x, 1096); ctx.stroke(); }
+  for (let x = dk.x + 16; x < dk.x + dk.w - 6; x += 26) {
+    ctx.beginPath(); ctx.moveTo(x, dk.y + 3); ctx.lineTo(x, dk.y + dk.h - 3); ctx.stroke();
+  }
+  ctx.strokeStyle = '#a9763f'; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.moveTo(dk.x + 4, dk.y + dk.h / 2); ctx.lineTo(dk.x + dk.w - 4, dk.y + dk.h / 2); ctx.stroke();
   ctx.fillStyle = '#5d3c1c';
-  for (const x of [2890, 2970, 3040]) { ctx.beginPath(); ctx.arc(x, 1046, 8, 0, 6.29); ctx.fill(); ctx.beginPath(); ctx.arc(x, 1102, 8, 0, 6.29); ctx.fill(); }
+  for (const x of [dk.x + 26, dk.x + 106, dk.x + 184]) {
+    ctx.beginPath(); ctx.arc(x, dk.y - 5, 8, 0, 6.29); ctx.fill();
+    ctx.beginPath(); ctx.arc(x, dk.y + dk.h + 5, 8, 0, 6.29); ctx.fill();
+  }
 }
 
 function drawRouteAndBeacon(ctx, state) {
@@ -352,7 +376,7 @@ function drawHouse(ctx, h) {
   }
 }
 
-function drawStall(ctx, s) {
+function drawStall(ctx, s, showLabel) {
   shadow(ctx, s.x + 6, s.y + 40, 58, 13);
   ctx.fillStyle = '#8c5a2b';
   ctx.beginPath(); ctx.roundRect(s.x - 50, s.y - 6, 100, 44, 6); ctx.fill();
@@ -371,11 +395,19 @@ function drawStall(ctx, s) {
     ctx.lineTo(s.x - 41 + i * 21, s.y - 34);
     ctx.closePath(); ctx.fill();
   }
-  pill(ctx, s.x, s.y - 76, s.label, { size: 14, bg: 'rgba(90,58,28,0.88)' });
+  // Stall signs are for shoppers standing at the counter, not billboards:
+  // they appear only when Wren is close, keeping the plaza readable.
+  if (showLabel) pill(ctx, s.x, s.y - 76, s.label, { size: 14, bg: 'rgba(90,58,28,0.88)' });
 }
 
 function drawLandmarkStructure(ctx, lm, time) {
   const { x, y } = lm;
+  // Landmarks are the vale's skyline: mill, lighthouse and watchtower are
+  // drawn well above house scale so each silhouette is unmistakable even
+  // in a zoomed-out shot across the lake.
+  const scale = { mill: 1.22, lighthouse: 1.25, tower: 1.22, grove: 1.12 }[lm.icon] || 1;
+  ctx.save();
+  ctx.translate(x, y); ctx.scale(scale, scale); ctx.translate(-x, -y);
   if (lm.icon === 'mill') {
     shadow(ctx, x + 12, y + 62, 66, 16);
     ctx.fillStyle = '#e8dcc0';
@@ -388,12 +420,14 @@ function drawLandmarkStructure(ctx, lm, time) {
     ctx.fillStyle = '#6e4520';
     ctx.beginPath(); ctx.roundRect(x - 15, y + 14, 30, 48, 12); ctx.fill();
     ctx.fillStyle = '#ffe9a8'; ctx.fillRect(x - 11, y - 52, 22, 24);
-    ctx.save(); ctx.translate(x, y - 84); ctx.rotate(time * 0.55);
+    // Phase offset keeps the sails diagonal at rest moments, so the tower
+    // shows between them instead of hiding behind a vertical cross.
+    ctx.save(); ctx.translate(x, y - 84); ctx.rotate(time * 0.55 + 0.62);
     for (let i = 0; i < 4; i++) {
       ctx.rotate(Math.PI / 2);
       ctx.fillStyle = '#f3e6c8'; ctx.strokeStyle = '#8c5a2b'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.roundRect(8, -13, 96, 26, 8); ctx.fill(); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(100, 0); ctx.stroke();
+      ctx.beginPath(); ctx.roundRect(8, -12, 88, 24, 8); ctx.fill(); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(16, 0); ctx.lineTo(92, 0); ctx.stroke();
     }
     ctx.restore();
     ctx.fillStyle = '#5d3c1c'; ctx.beginPath(); ctx.arc(x, y - 84, 11, 0, 6.29); ctx.fill();
@@ -490,15 +524,7 @@ function drawLandmarkStructure(ctx, lm, time) {
       ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + 17, by); ctx.lineTo(bx + 8, by + 20); ctx.closePath(); ctx.fill();
     }
   }
-  // Wooden signpost at every landmark.
-  const sx = x + 74, sy = y + 66;
-  ctx.fillStyle = '#6e4520'; ctx.fillRect(sx - 4, sy - 44, 8, 48);
-  ctx.fillStyle = '#a9763f';
-  ctx.beginPath(); ctx.roundRect(sx - 8, sy - 70, 108, 30, 6); ctx.fill();
-  ctx.strokeStyle = '#6e4520'; ctx.lineWidth = 3; ctx.stroke();
-  ctx.fillStyle = '#fff3d6'; ctx.font = '700 15px system-ui, sans-serif';
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(lm.name.split(' ')[0], sx + 46, sy - 54);
+  ctx.restore();
 }
 
 export function drawCharacter(ctx, c, opts = {}) {
@@ -524,6 +550,22 @@ export function drawCharacter(ctx, c, opts = {}) {
     ctx.fillStyle = '#f7ead2';
     ctx.beginPath(); ctx.roundRect(-17, -24, 12, 9, 4); ctx.fill();
   }
+  // Wren's coral cloak flares behind the tunic so the courier reads at a
+  // glance against every muted neighbour, even shrunk to thumbnail size.
+  if (opts.cloak) {
+    ctx.fillStyle = opts.cloak;
+    ctx.beginPath();
+    ctx.moveTo(-8, -19);
+    ctx.quadraticCurveTo(-24 - swing * 0.35, 2, -19 - swing * 0.5, 19);
+    ctx.quadraticCurveTo(-6, 14, 2, 17);
+    ctx.quadraticCurveTo(10, 8, 8, -14);
+    ctx.quadraticCurveTo(0, -21, -8, -19);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.22)';
+    ctx.beginPath();
+    ctx.moveTo(-8, -18); ctx.quadraticCurveTo(-18, 0, -15, 15);
+    ctx.quadraticCurveTo(-9, 6, -6, -12); ctx.closePath(); ctx.fill();
+  }
   // Tunic body, belt, arms.
   ctx.fillStyle = c.tunic || '#2f6f6a';
   ctx.beginPath();
@@ -533,6 +575,16 @@ export function drawCharacter(ctx, c, opts = {}) {
   ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(-11, -19, 7, 29);
   ctx.fillStyle = '#5d3c1c'; ctx.fillRect(-12, 3, 25, 6);
   ctx.fillStyle = '#f2c14e'; ctx.fillRect(-3, 3.5, 7, 5);
+  if (opts.satchel) {
+    // Bright mail satchel on the hip — Wren's second unmistakable mark.
+    ctx.strokeStyle = '#7a4d00'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(-8, -17); ctx.lineTo(11, 4); ctx.stroke();
+    ctx.fillStyle = '#ffd23f'; ctx.strokeStyle = '#a86e00'; ctx.lineWidth = 2.2;
+    ctx.beginPath(); ctx.roundRect(4, 2, 17, 15, 4); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#e4572e'; ctx.fillRect(4, 2, 17, 6);
+    ctx.fillStyle = '#fff6e0';
+    ctx.beginPath(); ctx.roundRect(9, 9, 8, 6, 1.5); ctx.fill();
+  }
   ctx.strokeStyle = c.tunic || '#2f6f6a'; ctx.lineWidth = 7.5;
   ctx.beginPath(); ctx.moveTo(10, -14); ctx.lineTo(16 + swing * 0.55, 3); ctx.stroke();
   ctx.beginPath(); ctx.moveTo(-10, -14); ctx.lineTo(-15 - swing * 0.55, 3); ctx.stroke();
@@ -625,14 +677,20 @@ function drawAnimal(ctx, a) {
   ctx.restore();
 }
 
-function drawVehicle(ctx, v, occupied, time) {
-  shadow(ctx, v.x + 6, v.y + 26, v.kind === 'cart' ? 58 : 52, 15);
-  ctx.save(); ctx.translate(v.x, v.y); ctx.rotate(v.angle);
+function drawVehicle(ctx, v, occupied, time, showLabel) {
+  // Vehicles are drawn large enough to read as machines, not toys: the
+  // buggy especially, at roughly 1.35x its first-pass size.
+  const scale = v.kind === 'buggy' ? 1.35 : v.kind === 'boat' ? 1.16 : 1.14;
+  shadow(ctx, v.x + 6, v.y + 30 * scale, (v.kind === 'cart' ? 58 : 54) * scale, 15 * scale);
+  ctx.save(); ctx.translate(v.x, v.y); ctx.rotate(v.angle); ctx.scale(scale, scale);
   if (v.kind === 'boat') {
     if (Math.abs(v.speed) > 20) {
-      ctx.strokeStyle = 'rgba(230,248,251,0.75)'; ctx.lineWidth = 4;
-      ctx.beginPath(); ctx.moveTo(-44, -10); ctx.lineTo(-44 - Math.abs(v.speed) * 0.24, -26); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(-44, 10); ctx.lineTo(-44 - Math.abs(v.speed) * 0.24, 26); ctx.stroke();
+      ctx.strokeStyle = 'rgba(230,248,251,0.8)'; ctx.lineWidth = 4.6; ctx.lineCap = 'round';
+      const wake = Math.abs(v.speed) * 0.36;
+      ctx.beginPath(); ctx.moveTo(-44, -10); ctx.lineTo(-44 - wake, -30); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-44, 10); ctx.lineTo(-44 - wake, 30); ctx.stroke();
+      ctx.strokeStyle = 'rgba(230,248,251,0.45)';
+      ctx.beginPath(); ctx.moveTo(-46, 0); ctx.lineTo(-46 - wake * 0.8, 0); ctx.stroke();
     }
     ctx.fillStyle = '#7a4a2b';
     ctx.beginPath();
@@ -722,17 +780,30 @@ function drawVehicle(ctx, v, occupied, time) {
     ctx.fillText('7', 34, 1);
   }
   if (occupied) {
-    ctx.fillStyle = '#2f6f6a';
-    ctx.beginPath(); ctx.arc(v.kind === 'boat' ? -18 : -6, 0, 13, 0, 6.29); ctx.fill();
+    // Wren at the controls: coral cloak, bright teal shoulders, scarf —
+    // the same marks as on foot, so the driver is never anonymous.
+    const seatX = v.kind === 'boat' ? -20 : -7;
+    ctx.fillStyle = '#e4572e';
+    ctx.beginPath(); ctx.ellipse(seatX - 7, 0, 13, 17, 0, 0, 6.29); ctx.fill();
+    ctx.fillStyle = '#12a594';
+    ctx.beginPath(); ctx.arc(seatX, 0, 14.5, 0, 6.29); ctx.fill();
+    ctx.fillStyle = '#ffd23f';
+    ctx.beginPath(); ctx.arc(seatX - 3, 11, 6, 0, 6.29); ctx.fill();
     ctx.fillStyle = '#f0c297';
-    ctx.beginPath(); ctx.arc(v.kind === 'boat' ? -18 : -6, 0, 10.5, 0, 6.29); ctx.fill();
-    ctx.fillStyle = '#5d3c1c';
-    ctx.beginPath(); ctx.arc(v.kind === 'boat' ? -20 : -8, 0, 10.5, 1.2, 5.1); ctx.fill();
-    ctx.fillStyle = '#e2703a';
-    ctx.beginPath(); ctx.arc(v.kind === 'boat' ? -18 : -6, 0, 12, 2.4, 3.9); ctx.stroke();
+    ctx.beginPath(); ctx.arc(seatX + 2, 0, 11, 0, 6.29); ctx.fill();
+    ctx.fillStyle = '#3a2a1c';
+    ctx.beginPath(); ctx.arc(seatX, 0, 11, 1.15, 5.15); ctx.fill();
+    ctx.strokeStyle = '#e4572e'; ctx.lineWidth = 4.6;
+    ctx.beginPath(); ctx.arc(seatX + 1, 0, 12.6, 2.35, 3.95); ctx.stroke();
   }
   ctx.restore();
-  if (!occupied) pill(ctx, v.x, v.y - 58, `${v.name} · E`, { size: 14, bg: 'rgba(30,48,64,0.85)', border: 'rgba(255,220,130,0.8)' });
+  if (occupied) {
+    pill(ctx, v.x, v.y - 66 * scale, `Wren · ${v.name}`, {
+      size: 15, bg: 'rgba(13,92,82,0.94)', border: '#7fe7f2',
+    });
+  } else if (showLabel) {
+    pill(ctx, v.x, v.y - 60 * scale, `${v.name} · E`, { size: 14, bg: 'rgba(30,48,64,0.85)', border: 'rgba(255,220,130,0.8)' });
+  }
 }
 
 function drawShard(ctx, s, time) {
@@ -815,8 +886,17 @@ export function drawWorld(ctx, state, W, H) {
       }
     },
   });
+  // Name plates are proximity signs, not billboards: ambient neighbours,
+  // stalls and parked vehicles label themselves only near Wren, while the
+  // quest target always does. This keeps crowded scenes readable.
+  const focus = state.vehicleId
+    ? state.vehicles.find((v) => v.id === state.vehicleId) : state.player;
+  const nearFocus = (x, y, range) => dist(focus.x, focus.y, x, y) < range;
   for (const h of HOUSES) if (inView(h.x, h.y, 260)) drawables.push({ y: h.y + h.h / 2, fn: () => drawHouse(ctx, h) });
-  for (const s of STALLS) if (inView(s.x, s.y)) drawables.push({ y: s.y + 40, fn: () => drawStall(ctx, s) });
+  for (const s of STALLS) if (inView(s.x, s.y)) {
+    const show = nearFocus(s.x, s.y, 132);
+    drawables.push({ y: s.y + 40, fn: () => drawStall(ctx, s, show) });
+  }
   for (const lm of LANDMARKS) if (inView(lm.x, lm.y, 340)) drawables.push({ y: lm.y + 66, fn: () => drawLandmarkStructure(ctx, lm, state.time) });
   for (const [x, y] of CRATES) if (inView(x, y, 90)) drawables.push({
     y: y + 18,
@@ -846,39 +926,53 @@ export function drawWorld(ctx, state, W, H) {
     },
   });
   for (const a of state.animals) if (inView(a.x, a.y, 90)) drawables.push({ y: a.y + 14, fn: () => drawAnimal(ctx, a) });
-  for (const npc of state.npcs) if (inView(npc.x, npc.y, 110)) drawables.push({
-    y: npc.y + 20,
-    fn: () => {
-      drawCharacter(ctx, npc, { scale: 0.96 });
-      pill(ctx, npc.x, npc.y - 66, npc.name, { size: 13.5, bg: 'rgba(24,44,40,0.78)' });
-    },
-  });
+  for (const npc of state.npcs) if (inView(npc.x, npc.y, 110)) {
+    const show = nearFocus(npc.x, npc.y, 155);
+    drawables.push({
+      y: npc.y + 20,
+      fn: () => {
+        drawCharacter(ctx, npc, { scale: 0.96 });
+        if (show) pill(ctx, npc.x, npc.y - 66, npc.name, { size: 13.5, bg: 'rgba(24,44,40,0.78)' });
+      },
+    });
+  }
   for (const [key, npc] of Object.entries(QUEST_NPCS)) if (inView(npc.x, npc.y, 120)) drawables.push({
     y: npc.y + 20,
     fn: () => {
       const objective = currentObjective(state);
       const isTarget = objective && objective.npcKey === key && state.mode === 'play';
       drawCharacter(ctx, { ...npc, angle: 0.4, moving: false, walkPhase: state.time * 1.4 }, { scale: 1.04, parcel: isTarget && state.phase === 'pickup' });
-      pill(ctx, npc.x, npc.y - 72, `${npc.name} · ${npc.role}`, {
-        size: 14.5, bg: isTarget ? 'rgba(122,77,0,0.92)' : 'rgba(24,44,40,0.82)',
-        border: isTarget ? '#ffbe28' : undefined,
-      });
+      if (isTarget || nearFocus(npc.x, npc.y, 175)) {
+        pill(ctx, npc.x, npc.y - 72, `${npc.name} · ${npc.role}`, {
+          size: 14.5, bg: isTarget ? 'rgba(122,77,0,0.92)' : 'rgba(24,44,40,0.82)',
+          border: isTarget ? '#ffbe28' : undefined,
+        });
+      }
     },
   });
-  for (const v of state.vehicles) if (inView(v.x, v.y, 170)) drawables.push({
-    y: v.y + 26, fn: () => drawVehicle(ctx, v, state.vehicleId === v.id, state.time),
-  });
+  for (const v of state.vehicles) if (inView(v.x, v.y, 190)) {
+    const show = nearFocus(v.x, v.y, 430);
+    drawables.push({
+      y: v.y + 26, fn: () => drawVehicle(ctx, v, state.vehicleId === v.id, state.time, show),
+    });
+  }
   if (!state.vehicleId) drawables.push({
     y: state.player.y + 22,
     fn: () => {
       const p = state.player;
-      ctx.strokeStyle = 'rgba(255,248,220,0.95)'; ctx.lineWidth = 3.4;
-      ctx.beginPath(); ctx.ellipse(p.x, p.y + 20, 24, 9, 0, 0, 6.29); ctx.stroke();
-      drawCharacter(ctx, { ...p, tunic: '#177e70' }, {
-        scale: 1.14, backpack: true, scarf: true, hair: '#3a2a1c',
+      // Double ground ring — gold outside, white inside, gently pulsing —
+      // so Wren is findable in any crowd or at thumbnail size.
+      const pulse = 1 + Math.sin(state.time * 3.2) * 0.07;
+      ctx.strokeStyle = 'rgba(255,190,40,0.95)'; ctx.lineWidth = 4.6;
+      ctx.beginPath(); ctx.ellipse(p.x, p.y + 21, 30 * pulse, 11.5 * pulse, 0, 0, 6.29); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.98)'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(p.x, p.y + 21, 23.5 * pulse, 8.8 * pulse, 0, 0, 6.29); ctx.stroke();
+      drawCharacter(ctx, { ...p, tunic: '#12a594' }, {
+        scale: 1.16, backpack: true, scarf: true, hair: '#3a2a1c',
+        cloak: '#e4572e', satchel: true,
         parcel: state.phase === 'deliver' && state.questIdx < 6 && state.mode === 'play',
       });
-      pill(ctx, p.x, p.y - 80, 'Wren · you', { size: 15, bg: 'rgba(13,92,82,0.92)', border: '#7fe7f2' });
+      pill(ctx, p.x, p.y - 84, 'Wren · you', { size: 15, bg: 'rgba(13,92,82,0.94)', border: '#7fe7f2' });
     },
   });
   // Dust / splash / sparkle particles.
@@ -891,11 +985,18 @@ export function drawWorld(ctx, state, W, H) {
 
   drawables.sort((a, b) => a.y - b.y).forEach((d) => d.fn());
 
-  // Floating landmark name plates, always readable over the art.
+  // Floating landmark name plates, always readable over the art. Each
+  // plate is offset to clear its own silhouette: the lighthouse plate
+  // sits west of the lamp, the watchtower's east of its flag, so neither
+  // is clipped by the compass or minimap in a zoomed-out frame.
+  const plateOffset = {
+    mill: [0, -252], lighthouse: [-228, -152], tower: [178, -218],
+    grove: [0, -256], market: [0, -206], bridge: [0, -132], farm: [0, -132],
+  };
   for (const lm of LANDMARKS) {
-    if (!inView(lm.x, lm.y, 120)) continue;
-    const lift = lm.icon === 'lighthouse' ? 238 : lm.icon === 'grove' ? 252 : lm.icon === 'mill' ? 214 : lm.icon === 'tower' ? 206 : lm.icon === 'market' ? 202 : 128;
-    pill(ctx, lm.x, lm.y - lift, `◆ ${lm.name}`, {
+    if (!inView(lm.x, lm.y, 160)) continue;
+    const [dx, dy] = plateOffset[lm.icon] || [0, -140];
+    pill(ctx, lm.x + dx, lm.y + dy, `◆ ${lm.name}`, {
       size: 19, weight: 800, padX: 16,
       bg: 'rgba(14,52,48,0.88)', border: 'rgba(242,209,107,0.9)', fg: '#fff3d6',
     });

@@ -4,14 +4,16 @@
 // is why the golden route follows them.
 
 import {
-  WORLD_W, WORLD_H, HOUSES, STALLS, clamp, dist, distToRoad, inWater,
+  WORLD_W, WORLD_H, HOUSES, STALLS, clamp, dist, distToRoad, inWater, onDock,
 } from './world.js';
 
 export function makeVehicles() {
   return [
     { id: 'buggy', name: 'Dune Buggy', kind: 'buggy', x: 1306, y: 1152, angle: -0.35, speed: 0, color: '#e2703a', terrain: 'land', maxSpeed: 430, accel: 300 },
     { id: 'cart', name: 'Delivery Cart', kind: 'cart', x: 806, y: 1846, angle: 0.25, speed: 0, color: '#8c5a2b', terrain: 'land', maxSpeed: 265, accel: 190 },
-    { id: 'boat', name: 'Lake Boat', kind: 'boat', x: 3010, y: 1080, angle: 2.6, speed: 0, color: '#2456a6', terrain: 'water', maxSpeed: 300, accel: 170 },
+    // Moored at the dock's east end, bow pointing out into the lake so
+    // boarding and sailing away is one clean motion.
+    { id: 'boat', name: 'Lake Boat', kind: 'boat', x: 3010, y: 1080, angle: -0.55, speed: 0, color: '#2456a6', terrain: 'water', maxSpeed: 300, accel: 170 },
     { id: 'buggy2', name: 'Mill Buggy', kind: 'buggy', x: 760, y: 720, angle: 2.8, speed: 0, color: '#2f6f6a', terrain: 'land', maxSpeed: 430, accel: 300 },
   ];
 }
@@ -27,7 +29,8 @@ export function blockedAt(state, x, y, radius, terrain) {
   if (x < 46 + radius || y < 46 + radius || x > WORLD_W - 46 - radius || y > WORLD_H - 46 - radius) return true;
   const water = inWater(x, y);
   if (terrain === 'water') { if (!water) return true; }
-  else if (water) return true;
+  // The dock is dry planks over the lake: walkable, and the way aboard.
+  else if (water && !onDock(x, y)) return true;
   for (const h of HOUSES) {
     if (Math.abs(x - h.x) < h.w / 2 + radius * 0.72 && Math.abs(y - h.y) < h.h / 2 + radius * 0.72) return true;
   }
@@ -91,7 +94,11 @@ export function updateVehicle(state, dt, input) {
   if (input.brake) v.speed -= v.speed * 3.2 * dt;
   v.speed = clamp(v.speed, -120, maxFwd);
   if (Math.abs(v.speed) < 2 && !input.throttle) v.speed = 0;
-  const steerPower = clamp(Math.abs(v.speed) / 190, 0, 1) * (v.kind === 'boat' ? 1.15 : 1.85);
+  // Steering grows with speed, but throttle always grants some rudder /
+  // wheel authority so a beached boat or a buggy nosed into a tree can
+  // still turn itself free instead of being stranded.
+  const steerAuthority = Math.max(clamp(Math.abs(v.speed) / 190, 0, 1), input.throttle ? 0.34 : 0);
+  const steerPower = steerAuthority * (v.kind === 'boat' ? 1.45 : 1.85);
   v.angle += input.steer * steerPower * dt * (v.speed < 0 ? -1 : 1);
   const dx = Math.cos(v.angle) * v.speed * dt;
   const dy = Math.sin(v.angle) * v.speed * dt;
@@ -114,17 +121,20 @@ export function exitVehicle(state) {
   state.vehicleId = null;
   if (!v) return;
   v.speed = 0;
-  const side = v.angle + Math.PI / 2;
-  for (const reach of [52, 72, 96, -52, -72]) {
-    const x = v.x + Math.cos(side) * reach, y = v.y + Math.sin(side) * reach;
-    if (!blockedAt(state, x, y, 17, v.terrain === 'water' ? 'water' : 'land') || v.terrain === 'water') {
-      // From a boat you step onto the dock or bank: allow land beside water.
-      if (v.terrain === 'water' && !blockedAt(state, x, y, 17, 'land')) {
+  // Step out sideways first (onto the dock or bank from a boat), then try
+  // bow and stern, widening the reach until dry, unblocked ground is found.
+  const headings = [v.angle + Math.PI / 2, v.angle - Math.PI / 2, v.angle, v.angle + Math.PI];
+  for (const reach of [54, 74, 98, 126]) {
+    for (const heading of headings) {
+      const x = v.x + Math.cos(heading) * reach;
+      const y = v.y + Math.sin(heading) * reach;
+      if (!blockedAt(state, x, y, 17, 'land')) {
         state.player.x = x; state.player.y = y; return;
       }
-      if (v.terrain !== 'water') { state.player.x = x; state.player.y = y; return; }
     }
   }
+  // Mid-lake with no bank in reach: stay aboard rather than strand Wren.
+  if (v.terrain === 'water') { state.vehicleId = v.id; return; }
   state.player.x = v.x + 56; state.player.y = v.y;
 }
 

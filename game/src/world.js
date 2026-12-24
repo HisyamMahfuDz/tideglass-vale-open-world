@@ -46,6 +46,14 @@ export const RIVER = [
 export const RIVER_HALF = 88;
 export const BRIDGE_RECT = { x: 1690, y: 1092, w: 330, h: 116 };
 export const LAKE = { x: 3180, y: 980, rx: 330, ry: 300 };
+// A shallow stream links the lake's west shore back to the Glasswater, so
+// the water system reads as one connected whole on the ground and the map.
+// Roads cross it on low causeways; on foot it is a ford, never a wall.
+export const STREAM = [
+  [2872, 896], [2620, 828], [2380, 758], [2140, 714], [1952, 700],
+];
+// The lake dock: dry planks over the water, so Wren can walk out to the boat.
+export const DOCK_RECT = { x: 2858, y: 1042, w: 208, h: 62 };
 
 export const HOUSES = [
   // Embermill village
@@ -53,7 +61,7 @@ export const HOUSES = [
   { x: 760, y: 470, w: 118, h: 90, roof: '#7a4a8c', wall: '#efe3cf', name: 'Baker house' },
   { x: 520, y: 760, w: 112, h: 86, roof: '#2f6f6a', wall: '#f5e8cd', name: 'Ferryman rest' },
   // Bramble Market town
-  { x: 880, y: 880, w: 140, h: 104, roof: '#c0392b', wall: '#f7ead2', name: 'Bramble Inn' },
+  { x: 796, y: 964, w: 140, h: 104, roof: '#c0392b', wall: '#f7ead2', name: 'Bramble Inn' },
   { x: 1280, y: 900, w: 126, h: 96, roof: '#2456a6', wall: '#f1e4c8', name: 'Post house' },
   { x: 900, y: 1240, w: 124, h: 94, roof: '#d98a2b', wall: '#f6ecd6', name: 'Cartwright' },
   { x: 1300, y: 1260, w: 136, h: 100, roof: '#3d7a44', wall: '#f3e7cb', name: 'Herb shop' },
@@ -132,6 +140,10 @@ export const inLake = (x, y) => {
 
 export const inWater = (x, y) =>
   !onBridge(x, y) && (distToRiver(x, y) < RIVER_HALF || inLake(x, y));
+
+export const onDock = (x, y) =>
+  x >= DOCK_RECT.x && x <= DOCK_RECT.x + DOCK_RECT.w &&
+  y >= DOCK_RECT.y && y <= DOCK_RECT.y + DOCK_RECT.h;
 
 // Route along the road graph (Dijkstra over ~15 nodes) for the golden line.
 export function routeAlongRoads(fromX, fromY, toX, toY) {
@@ -235,7 +247,7 @@ export function buildScatter() {
 
 export const LAMPS = [
   [990, 1010], [1170, 1010], [990, 1130], [1170, 1130],
-  [1760, 1096], [1940, 1096], [1760, 1204], [1940, 1204],
+  [1736, 1084], [1964, 1084], [1736, 1216], [1964, 1216],
   [620, 520], [880, 1780], [2560, 560], [3220, 560], [2480, 1700],
 ];
 

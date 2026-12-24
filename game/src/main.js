@@ -1,5 +1,5 @@
 // Tideglass Vale — game state, input, quest flow and the main loop.
-// ?shot=vale|drive|map|title stages a real moment of the game (same code,
+// ?shot=vale|drive|map|boat|title stages a real moment of the game (same code,
 // same renderer) so screenshots are honest renders; any key or click
 // unfreezes a staged shot into normal play.
 
@@ -59,38 +59,72 @@ function burst(x, y, color, count = 22, power = 130) {
 function stageShot(name) {
   state.shot = name;
   state.time = 20;
+  // No toast in any staged shot: the quest panel already tells the story,
+  // and a toast pill only ever covers world labels.
+  state.toast = null;
   if (name === 'vale') {
+    // Cover: open road below Embermill. Wren walks the golden route up to
+    // Tomas under the windmill; the cart waits whole on the grass, the
+    // buggy whole on the north road, Bramble Market behind — two vehicle
+    // kinds, a big landmark and a long route in one readable frame.
     state.mode = 'play';
-    state.player.x = 1038; state.player.y = 1114; state.player.angle = -0.42;
+    state.questIdx = 0; state.phase = 'deliver';
+    state.player.x = 880; state.player.y = 880; state.player.angle = -2.35;
     state.player.moving = true; state.player.walkPhase = 3.4;
     state.coins = 125; state.shards = 7; state.clockMin = 580;
-    state.camera = { x: 1086, y: 1036, zoom: 1.0 };
+    state.camera = { x: 762, y: 702, zoom: 0.82 };
+    const buggy = state.vehicles.find((v) => v.id === 'buggy');
+    buggy.x = 1120; buggy.y = 664; buggy.angle = 0.13; buggy.speed = 0;
+    const cart = state.vehicles.find((v) => v.id === 'cart');
+    cart.x = 900; cart.y = 636; cart.angle = 0.13; cart.speed = 0;
+    const millBuggy = state.vehicles.find((v) => v.id === 'buggy2');
+    millBuggy.x = 742; millBuggy.y = 1286; millBuggy.angle = 1.2;
     const pip = state.npcs.find((n) => n.name === 'Pip');
-    if (pip) { pip.x = 946; pip.y = 1042; pip.angle = 0.5; }
-    const tess = state.npcs.find((n) => n.name === 'Tess');
-    if (tess) { tess.x = 1136; tess.y = 1252; tess.angle = -0.8; }
-    const hob = state.npcs.find((n) => n.name === 'Hob');
-    if (hob) { hob.x = 1392; hob.y = 1164; hob.angle = 2.8; }
-    state.toast = { text: 'New quest: talk to Mira at Bramble Market', until: 9999 };
+    if (pip) { pip.x = 980; pip.y = 1060; pip.angle = 0.5; }
+    const ada = state.npcs.find((n) => n.name === 'Ada');
+    if (ada) { ada.x = 1080; ada.y = 1020; ada.angle = -0.8; }
+    const rook = state.npcs.find((n) => n.name === 'Rook');
+    if (rook) { rook.x = 540; rook.y = 700; rook.angle = 0.9; }
   } else if (name === 'drive') {
     state.mode = 'play';
     state.questIdx = 2; state.phase = 'deliver';
     state.coins = 285; state.shards = 14; state.stars = 2; state.clockMin = 1032;
     const buggy = state.vehicles.find((v) => v.id === 'buggy');
-    buggy.x = 1806; buggy.y = 1150; buggy.angle = 0.03; buggy.speed = 338; buggy.onRoad = true;
+    // Centred on the deck, clear of the corner lamps, heading east.
+    buggy.x = 1852; buggy.y = 1150; buggy.angle = 0.02; buggy.speed = 338; buggy.onRoad = true;
     state.vehicleId = 'buggy';
     state.player.x = buggy.x; state.player.y = buggy.y; state.player.angle = buggy.angle;
     const silas = state.npcs.find((n) => n.name === 'Silas');
-    if (silas) { silas.x = 1976; silas.y = 1096; silas.angle = 2.6; }
+    if (silas) { silas.x = 2012; silas.y = 1118; silas.angle = 2.6; }
     state.camera = { x: 1906, y: 1118, zoom: 0.92 };
-    state.toast = { text: 'Crossing Stonebridge — honey for Old Fen, east bank ahead', until: 9999 };
   } else if (name === 'map') {
     state.mode = 'play'; state.mapOpen = true;
     state.questIdx = 2; state.phase = 'deliver';
     state.coins = 340; state.shards = 16; state.stars = 2; state.clockMin = 665;
-    state.player.x = 898; state.player.y = 1928; state.player.angle = -0.7;
-    state.waypoint = { x: 2480, y: 1780 };
+    // East of Sunpetal Farm so Wren's tag clears the farm plate and the
+    // parked cart's icon; waypoint south-east of Mothwood, clear of its
+    // label, so the flag and dashed line stay visible.
+    state.player.x = 1024; state.player.y = 1962; state.player.angle = -0.7;
+    state.waypoint = { x: 2700, y: 1920 };
+    const mapBuggy = state.vehicles.find((v) => v.id === 'buggy');
+    mapBuggy.x = 1500; mapBuggy.y = 1200; mapBuggy.angle = 0.16;
     state.camera = { x: 880, y: 1860, zoom: 0.9 };
+  } else if (name === 'boat') {
+    // On the lake mid-quest: Wren sailing the boat toward Lina, with the
+    // Tideglass Lighthouse and Old Watchtower both in frame, the stream
+    // joining lake to river, HUD quest + minimap route showing.
+    state.mode = 'play';
+    state.questIdx = 3; state.phase = 'deliver';
+    state.coins = 430; state.shards = 21; state.stars = 3; state.clockMin = 945;
+    const boat = state.vehicles.find((v) => v.id === 'boat');
+    boat.x = 3096; boat.y = 918; boat.angle = -0.62; boat.speed = 215; boat.onRoad = false;
+    state.vehicleId = 'boat';
+    state.player.x = boat.x; state.player.y = boat.y; state.player.angle = boat.angle;
+    const willa = state.npcs.find((n) => n.name === 'Willa');
+    if (willa) { willa.x = 2980; willa.y = 700; willa.angle = 2.4; }
+    // Framed west so the lighthouse stands clear of compass and minimap,
+    // with river, stream, watchtower and lake all in the same shot.
+    state.camera = { x: 2720, y: 742, zoom: 0.6 };
   } else if (name === 'title') {
     state.mode = 'title';
     state.player.x = 1042; state.player.y = 1116; state.player.angle = -0.4;
@@ -168,7 +202,9 @@ function interact() {
   if (state.vehicleId) {
     exitVehicle(state);
     sfxDoor();
-    state.toast = { text: 'On foot again — E near a vehicle to drive', until: state.time + 2.6 };
+    state.toast = state.vehicleId
+      ? { text: 'No bank in reach — sail closer to shore or the dock to step off', until: state.time + 3 }
+      : { text: 'On foot again — E near a vehicle to drive', until: state.time + 2.6 };
     return;
   }
   const objective = currentObjective(state);
@@ -411,6 +447,6 @@ canvas.addEventListener('click', (event) => {
   sfxPickup();
 });
 
-if (shotParam && ['vale', 'drive', 'map', 'title'].includes(shotParam)) stageShot(shotParam);
+if (shotParam && ['vale', 'drive', 'map', 'boat', 'title'].includes(shotParam)) stageShot(shotParam);
 updatePrompt();
 requestAnimationFrame(frame);
