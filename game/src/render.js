@@ -5,7 +5,8 @@
 
 import {
   WORLD_W, WORLD_H, LANDMARKS, NODES, ROADS, RIVER, STREAM, LAKE, HOUSES, STALLS,
-  FIELDS, FORESTS, LAMPS, CRATES, BRIDGE_RECT, DOCK_RECT, dist, clamp, routeAlongRoads,
+  FIELDS, FORESTS, LAMPS, CRATES, BRIDGE_RECT, DOCK_RECT, PLANK_BRIDGES,
+  dist, clamp, routeAlongRoads,
 } from './world.js';
 import { QUEST_NPCS, currentObjective } from './quests.js';
 
@@ -124,54 +125,101 @@ function drawGround(ctx, state, view) {
     ctx.fillStyle = '#f6b93b';
     ctx.beginPath(); ctx.arc(f.x, f.y, f.s * 0.62, 0, 6.29); ctx.fill();
   }
-  // Vale rim: cliffs and pine ridge so the world edge reads as a place.
-  ctx.fillStyle = '#5d7268';
-  ctx.fillRect(-400, -400, WORLD_W + 800, 446);
-  ctx.fillRect(-400, WORLD_H - 46, WORLD_W + 800, 446);
-  ctx.fillRect(-400, -400, 446, WORLD_H + 800);
-  ctx.fillRect(WORLD_W - 46, -400, 446, WORLD_H + 800);
-  ctx.fillStyle = '#71857a';
-  for (let x = 0; x < WORLD_W; x += 92) {
-    for (const y of [18, WORLD_H - 18]) {
+  // Vale rim: a pine-and-cliff border band, inside the world edge and
+  // continuing past it, so any frame that reaches the edge shows forest
+  // ridge — never a flat slab. Rows are culled to the view; positions are
+  // hashed from their index so the ridge is identical every frame.
+  ctx.fillStyle = '#56705f';
+  ctx.fillRect(-520, -520, WORLD_W + 1040, 566);
+  ctx.fillRect(-520, WORLD_H - 46, WORLD_W + 1040, 566);
+  ctx.fillRect(-520, -520, 566, WORLD_H + 1040);
+  ctx.fillRect(WORLD_W - 46, -520, 566, WORLD_H + 1040);
+  const hash = (n) => {
+    const v = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  const ridgePine = (x, y, s, tone) => {
+    if (x < view.x - 90 || x > view.x + view.w + 90 || y < view.y - 130 || y > view.y + view.h + 60) return;
+    ctx.fillStyle = '#4c3a26';
+    ctx.fillRect(x - 3.4 * s, y - 6 * s, 6.8 * s, 16 * s);
+    const greens = ['#24513c', '#2c6247', '#357552', '#1f4734'];
+    for (let i = 0; i < 3; i++) {
+      const w = (56 - i * 13) * s, baseY = y - (8 + i * 24) * s;
+      ctx.fillStyle = greens[(tone + i) % greens.length];
       ctx.beginPath();
-      ctx.moveTo(x, y + 34); ctx.lineTo(x + 46, y - 42 - ((x * 7) % 26)); ctx.lineTo(x + 92, y + 34);
+      ctx.moveTo(x - w / 2, baseY); ctx.lineTo(x, baseY - 42 * s); ctx.lineTo(x + w / 2, baseY);
       ctx.closePath(); ctx.fill();
     }
+  };
+  const cliffRock = (x, y, s, tone) => {
+    if (x < view.x - 90 || x > view.x + view.w + 90 || y < view.y - 90 || y > view.y + view.h + 90) return;
+    ctx.fillStyle = tone % 2 ? '#71857a' : '#667c70';
+    ctx.beginPath();
+    ctx.moveTo(x - 34 * s, y + 16 * s);
+    ctx.lineTo(x - 12 * s, y - 26 * s);
+    ctx.lineTo(x + 16 * s, y - 18 * s);
+    ctx.lineTo(x + 36 * s, y + 16 * s);
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(240,248,240,0.35)';
+    ctx.beginPath();
+    ctx.moveTo(x - 12 * s, y - 26 * s); ctx.lineTo(x + 4 * s, y - 20 * s); ctx.lineTo(x - 4 * s, y - 4 * s);
+    ctx.closePath(); ctx.fill();
+  };
+  // Three staggered rows per edge: one inside the playable rim, two past
+  // it, so zoom-out, shake and corner views all stay forested.
+  let n = 0;
+  for (let x = -180; x <= WORLD_W + 180; x += 57, n++) {
+    ridgePine(x + hash(n) * 26, 30 + hash(n + 500) * 14, 0.95 + hash(n + 900) * 0.5, n);
+    ridgePine(x + 28 + hash(n + 1300) * 26, -46 - hash(n + 1700) * 22, 1.1 + hash(n + 2100) * 0.55, n + 2);
+    ridgePine(x + hash(n + 2500) * 30, -138 - hash(n + 2900) * 30, 1.25 + hash(n + 3300) * 0.6, n + 1);
+    ridgePine(x + hash(n + 3700) * 26, WORLD_H + 20 - hash(n + 4100) * 14, 0.95 + hash(n + 4500) * 0.5, n + 3);
+    ridgePine(x + 28 + hash(n + 4900) * 26, WORLD_H + 62 + hash(n + 5300) * 22, 1.1 + hash(n + 5700) * 0.55, n);
+    if (n % 3 === 0) cliffRock(x + 44, 40, 0.9 + hash(n + 6100) * 0.5, n);
+    if (n % 3 === 1) cliffRock(x + 20, WORLD_H - 26, 0.9 + hash(n + 6500) * 0.5, n + 1);
+  }
+  for (let y = -120; y <= WORLD_H + 120; y += 57, n++) {
+    ridgePine(30 + hash(n) * 14, y + hash(n + 500) * 26, 0.95 + hash(n + 900) * 0.5, n + 1);
+    ridgePine(-46 - hash(n + 1300) * 22, y + 28 + hash(n + 1700) * 26, 1.1 + hash(n + 2100) * 0.55, n + 3);
+    ridgePine(-138 - hash(n + 2500) * 30, y + hash(n + 2900) * 30, 1.25 + hash(n + 3300) * 0.6, n);
+    ridgePine(WORLD_W - 30 + hash(n + 3700) * 14, y + hash(n + 4100) * 26, 0.95 + hash(n + 4500) * 0.5, n + 2);
+    ridgePine(WORLD_W + 62 + hash(n + 4900) * 22, y + 28 + hash(n + 5300) * 26, 1.1 + hash(n + 5700) * 0.55, n + 1);
+    if (n % 3 === 2) cliffRock(40, y + 44, 0.9 + hash(n + 6100) * 0.5, n);
+    if (n % 3 === 0) cliffRock(WORLD_W - 26, y + 20, 0.9 + hash(n + 6500) * 0.5, n + 1);
   }
 }
 
 function drawRoadsAndWater(ctx, state) {
-  // River banks, then water, then roads (bridge deck drawn after water).
+  // Water in strict layers, same discipline as the roads: every sand bank
+  // first (stream, river, lake shore), then every fill (stream, river,
+  // lake), so each junction is swallowed by the bigger water — no rounded
+  // end cap or sand border ever sits on top of a neighbour like a sticker.
+  strokePath(ctx, STREAM, 66, '#e6cf96');
   strokePath(ctx, RIVER, 224, '#e6cf96');
+  ctx.fillStyle = '#e6cf96';
+  ctx.beginPath(); ctx.ellipse(LAKE.x, LAKE.y, LAKE.rx + 46, LAKE.ry + 42, 0, 0, 6.29); ctx.fill();
+  strokePath(ctx, STREAM, 48, '#3d9dbd');
+  strokePath(ctx, STREAM, 30, '#5db9d2');
   strokePath(ctx, RIVER, 182, '#3d9dbd');
   strokePath(ctx, RIVER, 128, '#5db9d2');
+  ctx.fillStyle = '#3d9dbd';
+  ctx.beginPath(); ctx.ellipse(LAKE.x, LAKE.y, LAKE.rx, LAKE.ry, 0, 0, 6.29); ctx.fill();
+  ctx.fillStyle = '#5db9d2';
+  ctx.beginPath(); ctx.ellipse(LAKE.x - 26, LAKE.y - 18, LAKE.rx * 0.78, LAKE.ry * 0.76, 0, 0, 6.29); ctx.fill();
+  // Flow highlights last, over every fill.
   ctx.save();
   ctx.globalAlpha = 0.5;
   strokePath(ctx, RIVER.map(([x, y]) => [x - 26, y]), 7, '#cdeef5', [46, 70]);
   ctx.lineDashOffset = -state.time * 36;
   strokePath(ctx, RIVER.map(([x, y]) => [x + 30, y]), 5, '#e8f8fb', [30, 86]);
+  ctx.globalAlpha = 0.55;
+  ctx.lineDashOffset = -state.time * 30;
+  strokePath(ctx, STREAM.map(([x, y]) => [x, y - 8]), 5, '#e8f8fb', [34, 64]);
   ctx.restore();
-  // Lake.
-  ctx.fillStyle = '#3d9dbd';
-  ctx.beginPath(); ctx.ellipse(LAKE.x, LAKE.y, LAKE.rx, LAKE.ry, 0, 0, 6.29); ctx.fill();
-  ctx.fillStyle = '#5db9d2';
-  ctx.beginPath(); ctx.ellipse(LAKE.x - 26, LAKE.y - 18, LAKE.rx * 0.78, LAKE.ry * 0.76, 0, 0, 6.29); ctx.fill();
   ctx.strokeStyle = 'rgba(230,248,251,0.65)'; ctx.lineWidth = 4;
   for (let i = 0; i < 7; i++) {
     const x = LAKE.x - 210 + i * 68, y = LAKE.y - 130 + ((i * 53) % 240);
     ctx.beginPath(); ctx.arc(x, y, 24 + (i % 3) * 9, 0.25, 2.2); ctx.stroke();
   }
-  // Stream from the lake's west shore to the Glasswater: sand banks, then
-  // water. Roads are stroked over it afterwards, so every crossing reads
-  // as a low causeway instead of a break in either.
-  strokePath(ctx, STREAM, 66, '#e6cf96');
-  strokePath(ctx, STREAM, 48, '#3d9dbd');
-  strokePath(ctx, STREAM, 30, '#5db9d2');
-  ctx.save();
-  ctx.globalAlpha = 0.55;
-  ctx.lineDashOffset = -state.time * 30;
-  strokePath(ctx, STREAM.map(([x, y]) => [x, y - 8]), 5, '#e8f8fb', [34, 64]);
-  ctx.restore();
   // Roads in strict layers — every dark border first, then every dirt
   // fill, then every pale crown — so junctions never show one segment's
   // outline looped across its neighbour's fill.
@@ -184,6 +232,33 @@ function drawRoadsAndWater(ctx, state) {
     strokePath(ctx, [[ax + px * 15, ay + py * 15], [bx + px * 15, by + py * 15]], 5, 'rgba(154,116,72,0.5)');
     strokePath(ctx, [[ax - px * 15, ay - py * 15], [bx - px * 15, by - py * 15]], 5, 'rgba(154,116,72,0.5)');
     strokePath(ctx, [[ax, ay], [bx, by]], 4, '#f7e8bd', [20, 26]);
+  }
+  // Plank bridges where roads cross the stream: deck along the road,
+  // rails and posts at the edges, seams across the planks. The rectangle
+  // drawn here is exactly the dry rectangle collision uses.
+  for (const b of PLANK_BRIDGES) {
+    ctx.save();
+    ctx.translate(b.x, b.y); ctx.rotate(b.angle);
+    ctx.fillStyle = 'rgba(24,48,32,0.3)';
+    ctx.beginPath(); ctx.roundRect(-b.halfLen + 5, -b.halfWid + 9, b.halfLen * 2, b.halfWid * 2, 9); ctx.fill();
+    ctx.fillStyle = '#a9763f';
+    ctx.beginPath(); ctx.roundRect(-b.halfLen, -b.halfWid, b.halfLen * 2, b.halfWid * 2, 8); ctx.fill();
+    ctx.strokeStyle = '#6e4520'; ctx.lineWidth = 3.4; ctx.stroke();
+    ctx.strokeStyle = 'rgba(110,69,32,0.75)'; ctx.lineWidth = 3;
+    for (let x = -b.halfLen + 17; x < b.halfLen - 4; x += 18) {
+      ctx.beginPath(); ctx.moveTo(x, -b.halfWid + 4); ctx.lineTo(x, b.halfWid - 4); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(255,240,200,0.35)'; ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.moveTo(-b.halfLen + 6, 0); ctx.lineTo(b.halfLen - 6, 0); ctx.stroke();
+    for (const side of [-1, 1]) {
+      ctx.fillStyle = '#7a4a2b';
+      ctx.beginPath(); ctx.roundRect(-b.halfLen, side * b.halfWid - 5, b.halfLen * 2, 10, 5); ctx.fill();
+      ctx.fillStyle = '#5d3c1c';
+      for (const px of [-b.halfLen + 10, -b.halfLen / 2, 0, b.halfLen / 2, b.halfLen - 10]) {
+        ctx.beginPath(); ctx.arc(px, side * b.halfWid, 6.5, 0, 6.29); ctx.fill();
+      }
+    }
+    ctx.restore();
   }
   // Stonebridge deck over the Glasswater.
   const br = BRIDGE_RECT;
@@ -963,16 +1038,16 @@ export function drawWorld(ctx, state, W, H) {
       // Double ground ring — gold outside, white inside, gently pulsing —
       // so Wren is findable in any crowd or at thumbnail size.
       const pulse = 1 + Math.sin(state.time * 3.2) * 0.07;
-      ctx.strokeStyle = 'rgba(255,190,40,0.95)'; ctx.lineWidth = 4.6;
-      ctx.beginPath(); ctx.ellipse(p.x, p.y + 21, 30 * pulse, 11.5 * pulse, 0, 0, 6.29); ctx.stroke();
-      ctx.strokeStyle = 'rgba(255,255,255,0.98)'; ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.ellipse(p.x, p.y + 21, 23.5 * pulse, 8.8 * pulse, 0, 0, 6.29); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,190,40,0.95)'; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.ellipse(p.x, p.y + 23, 33 * pulse, 12.5 * pulse, 0, 0, 6.29); ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,255,255,0.98)'; ctx.lineWidth = 3.2;
+      ctx.beginPath(); ctx.ellipse(p.x, p.y + 23, 26 * pulse, 9.6 * pulse, 0, 0, 6.29); ctx.stroke();
       drawCharacter(ctx, { ...p, tunic: '#12a594' }, {
-        scale: 1.16, backpack: true, scarf: true, hair: '#3a2a1c',
+        scale: 1.25, backpack: true, scarf: true, hair: '#3a2a1c',
         cloak: '#e4572e', satchel: true,
         parcel: state.phase === 'deliver' && state.questIdx < 6 && state.mode === 'play',
       });
-      pill(ctx, p.x, p.y - 84, 'Wren · you', { size: 15, bg: 'rgba(13,92,82,0.94)', border: '#7fe7f2' });
+      pill(ctx, p.x, p.y - 92, 'Wren · you', { size: 16, bg: 'rgba(13,92,82,0.94)', border: '#7fe7f2' });
     },
   });
   // Dust / splash / sparkle particles.

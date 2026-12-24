@@ -536,12 +536,18 @@ export function drawMapOverlay(ctx, state, W, H) {
   text(ctx, 'E', roseX + 25, roseY, 15, '#274d42', 900, 'center');
   ctx.fillStyle = '#c0392b';
   ctx.beginPath(); ctx.moveTo(roseX, roseY - 15); ctx.lineTo(roseX - 6, roseY + 4); ctx.lineTo(roseX + 6, roseY + 4); ctx.closePath(); ctx.fill();
+  // Scale bar bottom-right on its own parchment plate, well away from
+  // Wren's tag wherever she stands in the south-west.
   const barW = (1000 / WORLD_W) * mw;
-  ctx.fillStyle = '#274d42'; ctx.fillRect(mx + 22, my + mh - 26, barW / 2, 8);
-  ctx.fillStyle = '#fff6e0'; ctx.fillRect(mx + 22 + barW / 2, my + mh - 26, barW / 2, 8);
-  ctx.strokeStyle = '#274d42'; ctx.lineWidth = 2; ctx.strokeRect(mx + 22, my + mh - 26, barW, 8);
-  text(ctx, '0', mx + 22, my + mh - 42, 13, '#274d42', 800, 'center');
-  text(ctx, '100 m', mx + 22 + barW, my + mh - 42, 13, '#274d42', 800, 'center');
+  const barX = mx + mw - 22 - barW;
+  ctx.fillStyle = 'rgba(255,248,226,0.92)';
+  ctx.beginPath(); ctx.roundRect(barX - 18, my + mh - 60, barW + 36, 46, 9); ctx.fill();
+  ctx.strokeStyle = 'rgba(140,90,43,0.7)'; ctx.lineWidth = 1.8; ctx.stroke();
+  ctx.fillStyle = '#274d42'; ctx.fillRect(barX, my + mh - 26, barW / 2, 8);
+  ctx.fillStyle = '#fff6e0'; ctx.fillRect(barX + barW / 2, my + mh - 26, barW / 2, 8);
+  ctx.strokeStyle = '#274d42'; ctx.lineWidth = 2; ctx.strokeRect(barX, my + mh - 26, barW, 8);
+  text(ctx, '0', barX, my + mh - 44, 13, '#274d42', 800, 'center');
+  text(ctx, '100 m', barX + barW, my + mh - 44, 13, '#274d42', 800, 'center');
 }
 
 export function drawTitle(ctx, state, W, H) {

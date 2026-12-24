@@ -46,11 +46,20 @@ export const RIVER = [
 export const RIVER_HALF = 88;
 export const BRIDGE_RECT = { x: 1690, y: 1092, w: 330, h: 116 };
 export const LAKE = { x: 3180, y: 980, rx: 330, ry: 300 };
-// A shallow stream links the lake's west shore back to the Glasswater, so
-// the water system reads as one connected whole on the ground and the map.
-// Roads cross it on low causeways; on foot it is a ford, never a wall.
+// A stream links the lake's west shore back to the Glasswater, so the
+// water system reads as one connected whole on the ground and the map.
+// Like the river it blocks walkers and land vehicles; the two roads that
+// cross it do so on plank bridges (below), and the boat can sail it.
 export const STREAM = [
   [2872, 896], [2620, 828], [2380, 758], [2140, 714], [1952, 700],
+];
+export const STREAM_HALF = 24;
+// Plank bridges where roads cross the stream: eastFork->tower and
+// grove->lakeRoad. Angle follows the road, so the deck lies along it and
+// the same rotated rectangle is what collision treats as dry.
+export const PLANK_BRIDGES = [
+  { x: 2493, y: 791, angle: Math.atan2(640 - 1180, 2560 - 2320), halfLen: 78, halfWid: 40 },
+  { x: 2862, y: 893, angle: Math.atan2(760 - 1780, 2920 - 2480), halfLen: 78, halfWid: 40 },
 ];
 // The lake dock: dry planks over the water, so Wren can walk out to the boat.
 export const DOCK_RECT = { x: 2858, y: 1042, w: 208, h: 62 };
@@ -71,7 +80,8 @@ export const HOUSES = [
   { x: 1080, y: 1960, w: 116, h: 88, roof: '#5b7f3a', wall: '#f4e9d0', name: 'Farmhouse' },
   // East bank hamlets
   { x: 2220, y: 980, w: 118, h: 90, roof: '#6b4a9e', wall: '#f0e2c6', name: 'Toll cottage' },
-  { x: 2700, y: 820, w: 112, h: 86, roof: '#b5502f', wall: '#f5e8cd', name: 'Ranger lodge' },
+  // South of the stream on dry grass, clear of the grove-lake road.
+  { x: 2640, y: 940, w: 112, h: 86, roof: '#b5502f', wall: '#f5e8cd', name: 'Ranger lodge' },
   { x: 2280, y: 1620, w: 110, h: 84, roof: '#2f6f6a', wall: '#efe3cf', name: 'Moth keeper hut' },
   { x: 2960, y: 1500, w: 122, h: 92, roof: '#2456a6', wall: '#f1e4c8', name: 'Lake boathouse' },
   { x: 3060, y: 620, w: 108, h: 84, roof: '#c0392b', wall: '#f7ead2', name: 'Lamp keeper house' },
@@ -129,6 +139,22 @@ export function distToRiver(x, y) {
   return best;
 }
 
+export function distToStream(x, y) {
+  let best = Infinity;
+  for (let i = 0; i < STREAM.length - 1; i++) {
+    best = Math.min(best, distToSegment(x, y, STREAM[i][0], STREAM[i][1], STREAM[i + 1][0], STREAM[i + 1][1]));
+  }
+  return best;
+}
+
+// Dry deck over the stream: point-in-rotated-rectangle per bridge.
+export const onPlankBridge = (x, y) => PLANK_BRIDGES.some((b) => {
+  const dx = x - b.x, dy = y - b.y;
+  const cos = Math.cos(-b.angle), sin = Math.sin(-b.angle);
+  return Math.abs(dx * cos - dy * sin) <= b.halfLen
+    && Math.abs(dx * sin + dy * cos) <= b.halfWid;
+});
+
 export const onBridge = (x, y) =>
   x >= BRIDGE_RECT.x && x <= BRIDGE_RECT.x + BRIDGE_RECT.w &&
   y >= BRIDGE_RECT.y && y <= BRIDGE_RECT.y + BRIDGE_RECT.h;
@@ -139,7 +165,8 @@ export const inLake = (x, y) => {
 };
 
 export const inWater = (x, y) =>
-  !onBridge(x, y) && (distToRiver(x, y) < RIVER_HALF || inLake(x, y));
+  !onBridge(x, y) && !onPlankBridge(x, y)
+  && (distToRiver(x, y) < RIVER_HALF || inLake(x, y) || distToStream(x, y) < STREAM_HALF);
 
 export const onDock = (x, y) =>
   x >= DOCK_RECT.x && x <= DOCK_RECT.x + DOCK_RECT.w &&
@@ -183,6 +210,11 @@ function seededRandom(seed) {
 function clearOf(x, y, roadGap) {
   if (distToRoad(x, y) < roadGap) return false;
   if (inWater(x, y) || distToRiver(x, y) < RIVER_HALF + 26) return false;
+  // Nothing stands in the stream either, canopy included.
+  if (distToStream(x, y) < STREAM_HALF + 54) return false;
+  // Keep a clearing around Embermill so the sails read against sky and
+  // grass, not a tangle of canopies and rooftops.
+  if (dist(x, y, 620, 600) < 196) return false;
   for (const h of HOUSES) if (Math.abs(x - h.x) < h.w / 2 + 46 && Math.abs(y - h.y) < h.h / 2 + 46) return false;
   for (const s of STALLS) if (dist(x, y, s.x, s.y) < 86) return false;
   for (const l of LANDMARKS) if (dist(x, y, l.x, l.y) < 92) return false;
@@ -212,18 +244,18 @@ export function buildScatter() {
   }
   for (let i = 0; i < 240; i++) {
     const x = 50 + rnd() * (WORLD_W - 100), y = 50 + rnd() * (WORLD_H - 100);
-    if (!inWater(x, y) && distToRoad(x, y) > 44) bushes.push({ x, y, s: 0.7 + rnd() * 0.8, hue: rnd() });
+    if (!inWater(x, y) && distToStream(x, y) > 42 && distToRoad(x, y) > 44) bushes.push({ x, y, s: 0.7 + rnd() * 0.8, hue: rnd() });
   }
   const flowerColors = ['#f6d365', '#ef7aa0', '#ffffff', '#b18cff', '#ff9d5c'];
   for (let i = 0; i < 420; i++) {
     const x = 40 + rnd() * (WORLD_W - 80), y = 40 + rnd() * (WORLD_H - 80);
-    if (!inWater(x, y) && distToRoad(x, y) > 40) {
+    if (!inWater(x, y) && distToStream(x, y) > 38 && distToRoad(x, y) > 40) {
       flowers.push({ x, y, c: flowerColors[(rnd() * flowerColors.length) | 0], s: 2.4 + rnd() * 2.4 });
     }
   }
   for (let i = 0; i < 1100; i++) {
     const x = 30 + rnd() * (WORLD_W - 60), y = 30 + rnd() * (WORLD_H - 60);
-    if (!inWater(x, y)) tufts.push({ x, y, s: 0.7 + rnd() * 0.9, lean: rnd() * 2 - 1 });
+    if (!inWater(x, y) && distToStream(x, y) > 32) tufts.push({ x, y, s: 0.7 + rnd() * 0.9, lean: rnd() * 2 - 1 });
   }
   for (let i = 0; i < 190; i++) {
     patches.push({
@@ -253,5 +285,5 @@ export const LAMPS = [
 
 export const CRATES = [
   [1030, 1000], [1052, 1018], [1210, 1100], [940, 1090], [700, 660],
-  [800, 1800], [2140, 1060], [2900, 1440], [3130, 700], [2400, 1860],
+  [800, 1800], [2140, 1060], [2900, 1440], [2700, 1120], [2400, 1860],
 ];

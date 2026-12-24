@@ -3,7 +3,7 @@
 // same renderer) so screenshots are honest renders; any key or click
 // unfreezes a staged shot into normal play.
 
-import { buildScatter, clamp, dist } from './world.js';
+import { buildScatter, clamp, dist, WORLD_W, WORLD_H } from './world.js';
 import { QUESTS, WANDERERS, ANIMALS, currentObjective } from './quests.js';
 import {
   makeVehicles, updatePlayer, updateVehicle, enterVehicle, exitVehicle,
@@ -46,6 +46,17 @@ function freshState() {
 let state = freshState();
 window.__tideglass = state;
 
+// The camera never leaves the vale: at any zoom the frame is clamped
+// inside the world bounds, so no edge of any shot — staged, driving,
+// sailing or zoomed right out — can show ground past the rim. (The rim
+// itself is forested ridge, drawn in render.js, for the band that shows.)
+function clampCamera() {
+  const cam = state.camera;
+  const viewW = W / cam.zoom, viewH = H / cam.zoom;
+  cam.x = viewW >= WORLD_W ? WORLD_W / 2 : clamp(cam.x, viewW / 2, WORLD_W - viewW / 2);
+  cam.y = viewH >= WORLD_H ? WORLD_H / 2 : clamp(cam.y, viewH / 2, WORLD_H - viewH / 2);
+}
+
 function burst(x, y, color, count = 22, power = 130) {
   for (let i = 0; i < count; i++) {
     const a = Math.random() * Math.PI * 2, sp = 30 + Math.random() * power;
@@ -63,20 +74,21 @@ function stageShot(name) {
   // and a toast pill only ever covers world labels.
   state.toast = null;
   if (name === 'vale') {
-    // Cover: open road below Embermill. Wren walks the golden route up to
-    // Tomas under the windmill; the cart waits whole on the grass, the
-    // buggy whole on the north road, Bramble Market behind — two vehicle
-    // kinds, a big landmark and a long route in one readable frame.
+    // Cover: Wren alone on the open mill lane, walking the golden route up
+    // to Tomas under the windmill — no house, crate or stall crowding the
+    // cape, ring and name tag. Cart whole on the grass, buggy whole on
+    // the north road, Bramble Market's arch and stalls fully in frame
+    // below, mill sails clear of trees and of the compass.
     state.mode = 'play';
     state.questIdx = 0; state.phase = 'deliver';
-    state.player.x = 880; state.player.y = 880; state.player.angle = -2.35;
+    state.player.x = 790; state.player.y = 787; state.player.angle = -2.33;
     state.player.moving = true; state.player.walkPhase = 3.4;
     state.coins = 125; state.shards = 7; state.clockMin = 580;
-    state.camera = { x: 762, y: 702, zoom: 0.82 };
+    state.camera = { x: 842, y: 722, zoom: 0.76 };
     const buggy = state.vehicles.find((v) => v.id === 'buggy');
     buggy.x = 1120; buggy.y = 664; buggy.angle = 0.13; buggy.speed = 0;
     const cart = state.vehicles.find((v) => v.id === 'cart');
-    cart.x = 900; cart.y = 636; cart.angle = 0.13; cart.speed = 0;
+    cart.x = 960; cart.y = 702; cart.angle = 0.12; cart.speed = 0;
     const millBuggy = state.vehicles.find((v) => v.id === 'buggy2');
     millBuggy.x = 742; millBuggy.y = 1286; millBuggy.angle = 1.2;
     const pip = state.npcs.find((n) => n.name === 'Pip');
@@ -84,7 +96,7 @@ function stageShot(name) {
     const ada = state.npcs.find((n) => n.name === 'Ada');
     if (ada) { ada.x = 1080; ada.y = 1020; ada.angle = -0.8; }
     const rook = state.npcs.find((n) => n.name === 'Rook');
-    if (rook) { rook.x = 540; rook.y = 700; rook.angle = 0.9; }
+    if (rook) { rook.x = 500; rook.y = 620; rook.angle = 0.9; }
   } else if (name === 'drive') {
     state.mode = 'play';
     state.questIdx = 2; state.phase = 'deliver';
@@ -94,8 +106,10 @@ function stageShot(name) {
     buggy.x = 1852; buggy.y = 1150; buggy.angle = 0.02; buggy.speed = 338; buggy.onRoad = true;
     state.vehicleId = 'buggy';
     state.player.x = buggy.x; state.player.y = buggy.y; state.player.angle = buggy.angle;
+    // Silas waits on the east-bank grass south of the road, clear of the
+    // deck, its rails and the Stonebridge plate.
     const silas = state.npcs.find((n) => n.name === 'Silas');
-    if (silas) { silas.x = 2012; silas.y = 1118; silas.angle = 2.6; }
+    if (silas) { silas.x = 2062; silas.y = 1248; silas.angle = -2.2; }
     state.camera = { x: 1906, y: 1118, zoom: 0.92 };
   } else if (name === 'map') {
     state.mode = 'play'; state.mapOpen = true;
@@ -117,14 +131,16 @@ function stageShot(name) {
     state.questIdx = 3; state.phase = 'deliver';
     state.coins = 430; state.shards = 21; state.stars = 3; state.clockMin = 945;
     const boat = state.vehicles.find((v) => v.id === 'boat');
-    boat.x = 3096; boat.y = 918; boat.angle = -0.62; boat.speed = 215; boat.onRoad = false;
+    boat.x = 3020; boat.y = 880; boat.angle = -0.62; boat.speed = 215; boat.onRoad = false;
     state.vehicleId = 'boat';
     state.player.x = boat.x; state.player.y = boat.y; state.player.angle = boat.angle;
     const willa = state.npcs.find((n) => n.name === 'Willa');
-    if (willa) { willa.x = 2980; willa.y = 700; willa.angle = 2.4; }
-    // Framed west so the lighthouse stands clear of compass and minimap,
-    // with river, stream, watchtower and lake all in the same shot.
-    state.camera = { x: 2720, y: 742, zoom: 0.6 };
+    if (willa) { willa.x = 2960; willa.y = 600; willa.angle = 2.4; }
+    // Zoomed in enough that the clamped frame ends exactly at the east
+    // rim: lighthouse clear of compass and minimap, watchtower, stream
+    // with its plank bridge, ranger lodge and lake all in one shot, and
+    // not a pixel of ground past the world edge.
+    state.camera = { x: 2838, y: 590, zoom: 0.84 };
   } else if (name === 'title') {
     state.mode = 'title';
     state.player.x = 1042; state.player.y = 1116; state.player.angle = -0.4;
@@ -132,6 +148,7 @@ function stageShot(name) {
     state.camera = { x: 1090, y: 1010, zoom: 0.84 };
     state.clockMin = 600;
   }
+  clampCamera();
 }
 
 function startGame() {
@@ -250,6 +267,7 @@ function update(dt) {
     state.camera.x = 1090 + Math.sin(state.time * 0.07) * 90;
     state.camera.y = 1010 + Math.cos(state.time * 0.055) * 46;
     state.camera.zoom = 0.84;
+    clampCamera();
     return;
   }
   if (state.mode !== 'play' || state.paused || state.mapOpen) {
@@ -324,9 +342,8 @@ function update(dt) {
   state.camera.y += (targetY - state.camera.y) * ease;
   const targetZoom = state.userZoom * (state.vehicleId ? 0.88 : 1);
   state.camera.zoom += (targetZoom - state.camera.zoom) * Math.min(1, dt * 3.2);
-  const viewW = W / state.camera.zoom, viewH = H / state.camera.zoom;
-  state.camera.x = viewW >= 3840 ? 1800 : clamp(state.camera.x, viewW / 2 - 130, 3600 - viewW / 2 + 130);
-  state.camera.y = viewH >= 2640 ? 1200 : clamp(state.camera.y, viewH / 2 - 110, 2400 - viewH / 2 + 110);
+  // Clamp after zoom is applied, every frame, in every mode.
+  clampCamera();
 }
 
 function render() {
